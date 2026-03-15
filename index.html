@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام إدارة التوظيف - الإصدار المطور</title>
+    <style>
+        :root {
+            --bg-color: #000000;
+            --text-white: #ffffff;
+            --border-color: #333;
+            --purple-glow: 0 0 20px 2px rgba(160, 32, 240, 0.8);
+            --color-accept: #2ecc71;
+            --color-reject: #e74c3c;
+            --color-unread: #f1c40f;
+        }
+
+        body { font-family: Arial, sans-serif; background-color: var(--bg-color); color: var(--text-white); margin: 0; padding: 20px; }
+        .header-title { text-align: center; font-size: 2rem; margin-bottom: 30px; border-bottom: 1px solid #222; padding-bottom: 10px; }
+        
+        .main-layout { display: grid; grid-template-columns: 1fr 380px; gap: 40px; max-width: 1250px; margin: 0 auto; }
+
+        /* القائمة اليمنى */
+        .candidates-list { display: flex; flex-direction: column; gap: 15px; }
+        .candidate-row { 
+            border: 1px solid var(--border-color); padding: 20px; 
+            display: flex; justify-content: space-between; align-items: center; 
+            cursor: pointer; transition: 0.3s; 
+        }
+        .candidate-row:hover, .candidate-row.active { border-color: #a020f0; box-shadow: var(--purple-glow); }
+        .status-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; margin-right: 10px; }
+
+        /* لوحة التفاصيل - اليسار */
+        .details-panel { padding: 25px; border-right: 1px solid #222; visibility: hidden; opacity: 0; transition: 0.3s; }
+        .details-panel.visible { visibility: visible; opacity: 1; }
+        
+        .info-group { margin-bottom: 18px; font-size: 1.1rem; }
+        .info-label { color: #888; margin-left: 5px; }
+        .editable-input { background: #111; color: white; border: 1px solid #a020f0; padding: 5px; width: 250px; display: none; }
+        
+        .selection-status { padding: 8px 20px; border: 1px solid var(--color-unread); display: inline-block; margin-bottom: 25px; font-weight: bold; transition: 0.3s; }
+
+        .btn { background: transparent; border: 1px solid var(--border-color); color: white; padding: 10px 25px; cursor: pointer; transition: 0.3s; }
+        .btn:hover { border-color: #a020f0; box-shadow: var(--purple-glow); }
+        
+        /* أزرار القرار النهائي: خلفية سوداء وحدود ملونة */
+        .btn-final-accept { background-color: black; border: 2px solid var(--color-accept); color: var(--color-accept); font-weight: bold; }
+        .btn-final-reject { background-color: black; border: 2px solid var(--color-reject); color: var(--color-reject); font-weight: bold; }
+
+        .salary-section { margin-top: 40px; padding-top: 20px; border-top: 1px dashed #333; }
+        .salary-value { font-size: 1.8rem; color: #a020f0; margin: 10px 0; }
+        .ai-note { font-size: 0.75rem; color: #666; }
+        .skills-list { margin-right: 20px; list-style: none; padding: 0; }
+    </style>
+</head>
+<body>
+
+    <div class="header-title">قسم التسويق والإعلان</div>
+
+    <div class="main-layout">
+        <div class="details-panel" id="detailsView">
+            <div class="selection-status" id="currentStatus">غير مقروء</div>
+
+            <div class="info-group">
+                <span class="info-label">الاسم الرباعي:</span> 
+                <span id="dispName">-</span>
+                <input type="text" id="editName" class="editable-input">
+            </div>
+            <div class="info-group">
+                <span class="info-label">البريد الإلكتروني:</span> 
+                <span id="dispEmail">-</span>
+                <input type="text" id="editEmail" class="editable-input">
+            </div>
+            <div class="info-group"><span class="info-label">الدرجة العلمية:</span> <span id="dispDegree">-</span></div>
+            <div class="info-group"><span class="info-label">سنوات الخبرة:</span> <span id="dispExp">-</span></div>
+            <div class="info-group"><span class="info-label">المهارات:</span><ul class="skills-list" id="dispSkills"></ul></div>
+
+            <div class="salary-section">
+                <div>الراتب المتوقع له:</div>
+                <div class="salary-value" id="dispSalary">0</div>
+                <p class="ai-note">خانة يقترحها الذكاء الاصطناعي بناءً على مهاراته وخبرته وميزانية الشركة</p>
+                <div style="display: flex; gap: 10px; margin-top: 15px;">
+                    <button class="btn" onclick="updateUserStatus('قبول')">قبول</button>
+                    <button class="btn" onclick="updateUserStatus('رفض')">رفض</button>
+                    <button class="btn" id="editBtn" onclick="toggleEdit()">تحرير</button>
+                </div>
+            </div>
+
+            <div style="margin-top: 40px; display: flex; gap: 15px;">
+                <button class="btn btn-final-accept" onclick="updateUserStatus('قبول نهائي')">قبول نهائي</button>
+                <button class="btn btn-final-reject" onclick="updateUserStatus('رفض نهائي')">رفض نهائي</button>
+            </div>
+        </div>
+
+        <div class="candidates-list" id="listContainer"></div>
+    </div>
+
+    <script>
+        let isEditing = false;
+        let users = [
+            { id: 0, name: 'عبدالله محمد محمد الدوسري', email: 'abdullah@gmail.com', degree: 'بكالوريوس تسويق', exp: '4 سنوات', salary: 5000, skills: ['إدارة الحملات', 'تحليل السوق'], status: 'غير مقروء' },
+            { id: 1, name: 'سارة علي أحمد', email: 'sara@example.com', degree: 'ماجستير إعلام', exp: '6 سنوات', salary: 7500, skills: ['التسويق الرقمي', 'إدارة الفرق'], status: 'قبول' },
+            { id: 2, name: 'فهد منصور العتيبي', email: 'fahad@example.com', degree: 'دبلوم جرافيك', exp: '2 سنة', salary: 4200, skills: ['تصميم شعارات', 'Photoshop'], status: 'رفض' }
+        ];
+
+        let currentIndex = -1;
+
+        function renderList() {
+            const container = document.getElementById('listContainer');
+            container.innerHTML = '';
+            users.forEach((user, index) => {
+                let dotColor = '#f1c40f'; 
+                if (user.status.includes('قبول')) dotColor = '#2ecc71'; 
+                if (user.status.includes('رفض')) dotColor = '#e74c3c'; 
+
+                container.innerHTML += `
+                    <div class="candidate-row ${index === currentIndex ? 'active' : ''}" onclick="handleRowClick(${index})">
+                        <button class="btn" style="padding: 5px 10px; font-size: 0.7rem;" onclick="toggleDetails(event, ${index})">تفاصيل</button>
+                        <span>${user.name.split(' ')[0]} ${user.name.split(' ').pop()} <span class="status-dot" style="background:${dotColor}"></span></span>
+                    </div>
+                `;
+            });
+        }
+
+        // وظيفة الضغط على الاسم (تحديد فقط)
+        function handleRowClick(index) {
+            currentIndex = index;
+            renderList();
+        }
+
+        // وظيفة الضغط على زر التفاصيل (إظهار/إخفاء)
+        function toggleDetails(event, index) {
+            event.stopPropagation(); // لمنع تفعيل حدث الضغط على الصف
+            const panel = document.getElementById('detailsView');
+            
+            if (currentIndex === index && panel.classList.contains('visible')) {
+                panel.classList.remove('visible');
+            } else {
+                currentIndex = index;
+                const user = users[index];
+                updateDisplay(user);
+                panel.classList.add('visible');
+                renderList();
+            }
+        }
+
+        function updateDisplay(user) {
+            document.getElementById('dispName').innerText = user.name;
+            document.getElementById('dispName').style.display = "inline";
+            document.getElementById('editName').style.display = "none";
+            document.getElementById('dispEmail').innerText = user.email;
+            document.getElementById('dispEmail').style.display = "inline";
+            document.getElementById('editEmail').style.display = "none";
+            document.getElementById('dispDegree').innerText = user.degree;
+            document.getElementById('dispExp').innerText = user.exp;
+            document.getElementById('dispSalary').innerText = user.salary;
+            document.getElementById('editBtn').innerText = "تحرير";
+            
+            const statusLabel = document.getElementById('currentStatus');
+            statusLabel.innerText = user.status;
+
+            if (user.status === 'قبول') {
+                statusLabel.style.backgroundColor = 'transparent';
+                statusLabel.style.color = 'var(--color-accept)';
+                statusLabel.style.borderColor = 'var(--color-accept)';
+            } else if (user.status === 'رفض') {
+                statusLabel.style.backgroundColor = 'transparent';
+                statusLabel.style.color = 'var(--color-reject)';
+                statusLabel.style.borderColor = 'var(--color-reject)';
+            } else if (user.status === 'قبول نهائي') {
+                statusLabel.style.backgroundColor = 'var(--color-accept)';
+                statusLabel.style.color = '#000';
+                statusLabel.style.borderColor = 'var(--color-accept)';
+            } else if (user.status === 'رفض نهائي') {
+                statusLabel.style.backgroundColor = 'var(--color-reject)';
+                statusLabel.style.color = '#fff';
+                statusLabel.style.borderColor = 'var(--color-reject)';
+            } else {
+                statusLabel.style.backgroundColor = 'transparent';
+                statusLabel.style.color = 'var(--color-unread)';
+                statusLabel.style.borderColor = 'var(--color-unread)';
+            }
+
+            document.getElementById('dispSkills').innerHTML = user.skills.map((s, i) => `<li>${i+1}- ${s}</li>`).join('');
+        }
+
+        function toggleEdit() {
+            const user = users[currentIndex];
+            const nameSpan = document.getElementById('dispName');
+            const nameInput = document.getElementById('editName');
+            const emailSpan = document.getElementById('dispEmail');
+            const emailInput = document.getElementById('editEmail');
+            const btn = document.getElementById('editBtn');
+
+            if (!isEditing) {
+                nameSpan.style.display = "none";
+                nameInput.style.display = "inline";
+                nameInput.value = user.name;
+                emailSpan.style.display = "none";
+                emailInput.style.display = "inline";
+                emailInput.value = user.email;
+                btn.innerText = "حفظ";
+                isEditing = true;
+            } else {
+                user.name = nameInput.value;
+                user.email = emailInput.value;
+                isEditing = false;
+                updateDisplay(user);
+                renderList();
+            }
+        }
+
+        function updateUserStatus(newStatus) {
+            if (currentIndex === -1) return;
+            users[currentIndex].status = newStatus;
+            updateDisplay(users[currentIndex]);
+            renderList();
+        }
+
+        renderList();
+    </script>
+</body>
+</html>
